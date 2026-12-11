@@ -9,6 +9,10 @@ Sem servidor, sem chave de API, sem custo, e nenhum arquivo sai do seu computado
 
 ---
 
+## Por que fiz este projeto
+
+Busca por palavra-chave falha quando a pessoa pergunta com outras palavras: quem procura "quantas faltas posso ter?" não acha um regulamento que fala em "frequência mínima". Eu queria resolver isso com busca semântica de verdade, mas sem servidor, sem pagar API e sem mandar o documento de ninguém para fora do computador. O desafio foi fazer embeddings, busca vetorial e ranking híbrido rodarem inteiros no navegador.
+
 ## O que ele faz
 
 - Você arrasta um ou mais PDFs (ou usa os de exemplo) e faz uma pergunta em linguagem natural.
@@ -40,6 +44,33 @@ Pergunta ──► vetor ──► similaridade de cosseno ──┐
 | **IndexedDB** | PDFs, trechos e vetores persistem entre visitas; nada é reprocessado. |
 
 A busca por palavra-chave funciona **na hora**, mesmo enquanto o modelo de IA ainda está sendo baixado. A interface avisa quando isso acontece.
+
+## Alternativas que descartei
+
+| Alternativa | Por que não usei |
+|---|---|
+| API de embeddings paga (OpenAI, Cohere) | Exige chave e cobra por uso. A chave ficaria exposta num site estático, e o PDF sairia do computador do usuário. |
+| Banco vetorial em servidor (pgvector, Pinecone) | Precisaria de backend e hospedagem paga. Para algumas centenas de trechos, comparar vetores em memória leva milissegundos. |
+| Só busca por palavra-chave | Não entende paráfrase, que era o problema principal. |
+| Só busca por sentido | Erra nomes próprios, siglas e números, onde a palavra exata importa. Por isso a busca é híbrida. |
+| Modelo maior (e5-base) | Mais preciso, mas o download mais que dobra. O e5-small (~110 MB, 384 dimensões) foi o equilíbrio entre qualidade e tempo de carregamento. |
+
+## Problemas que enfrentei e como resolvi
+
+- **O primeiro ranking colocava um trecho menos relevante em primeiro lugar.** Um trecho com várias palavras da pergunta ganhava de outro que respondia de fato. Resolvi em três frentes:
+  - dei mais peso ao sentido na fusão dos rankings (1 para o sentido, 0,6 para a palavra-chave);
+  - passei a cortar resultados semânticos muito abaixo do melhor, com uma diferença máxima de 0,05 calibrada para o e5-small;
+  - ajustei o tamanho dos trechos (~420 caracteres, com uma frase de sobreposição).
+- **Modelos de embedding dão notas parecidas até para textos sem relação.** Um limite fixo de similaridade não funcionava: ou cortava tudo ou deixava lixo passar. Por isso o corte é **relativo ao melhor resultado** de cada pergunta, não um valor absoluto.
+- **Rodapés e números de página poluíam os trechos.** A limpeza (rodapés como "Página 3 de 5" e palavras hifenizadas na quebra de linha) virou um módulo puro, com testes próprios, em vez de ficar espalhada pelo código de leitura do PDF.
+- **Esperar a IA na primeira visita.** O modelo leva cerca de 14 segundos para ficar pronto no primeiro acesso. Para o usuário não ficar parado, a busca por palavra-chave funciona na hora, e a interface avisa quando a busca por sentido fica disponível.
+- **CI no Linux com lockfile gerado no Windows.** O bundler usa um binário nativo por sistema operacional. Conferi que o `package-lock.json` inclui o binário de Linux, senão o `npm ci` do GitHub Actions falharia.
+
+## Números
+
+- **21 testes** unitários (trechos, limpeza, BM25, vetores, fusão e destaque), rodando a cada push.
+- Modelo de ~110 MB, baixado uma vez e guardado em cache; ~14 s até ficar pronto na primeira visita.
+- Vetores de 384 dimensões, comparados por produto interno (os vetores já vêm normalizados).
 
 ## Tecnologias
 
@@ -80,6 +111,12 @@ src/
 - PDFs escaneados (só imagem) não têm texto para extrair. O app avisa quando isso acontece.
 - O primeiro acesso baixa o modelo (~110 MB); em conexões lentas leva alguns segundos.
 - A ferramenta **encontra e cita** trechos; ela não escreve respostas novas como um chatbot.
+
+## Próximos passos
+
+- Ler PDFs escaneados com OCR no navegador (Tesseract.js).
+- Avaliar a busca com um conjunto fixo de perguntas e respostas esperadas, medindo acerto no top 3 a cada mudança no ranking.
+- Gerar uma resposta resumida a partir dos trechos encontrados, com um modelo pequeno rodando no navegador, sempre citando a página de origem.
 
 ## Deploy
 
